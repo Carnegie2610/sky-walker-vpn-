@@ -1,0 +1,19 @@
+[Unit]
+Description=Sky Walker VPN provisioning backend
+# The backend adds peers to wg0, so wg0 must be up first.
+Requires=wg-quick@wg0.service
+After=wg-quick@wg0.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Paths are filled in by deploy/install.sh
+WorkingDirectory=__PROJECT__
+Environment=ENDPOINT=__ENDPOINT__
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 __PROJECT__/backend/server.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

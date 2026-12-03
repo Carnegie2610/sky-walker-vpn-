@@ -1,0 +1,11 @@
+# Sky Walker VPN - client profile
+[Interface]
+PrivateKey = <RUN: wg genkey  — do not commit the real key>
+Address = 10.8.0.2/32
+DNS = 1.1.1.1
+
+[Peer]
+PublicKey = /aJOjMgHOJdzjY09c3xIIQHWaEUrvth2sh0EYAPyOTw=
+Endpoint = 192.168.1.137:51820
+AllowedIPs = 0.0.0.0/0
+PersistentKeepalive = 25

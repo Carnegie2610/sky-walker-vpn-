@@ -1,0 +1,12 @@
+# Sky Walker VPN - WireGuard server (put at /etc/wireguard/wg0.conf)
+[Interface]
+Address = 10.8.0.1/24
+ListenPort = 51820
+PrivateKey = <RUN: wg genkey  — do not commit the real key>
+# Auto-detect the real upstream interface for NAT (works on wifi/eth/usb):
+PostUp   = iptables -A FORWARD -i %i -j ACCEPT; iptables -A FORWARD -o %i -j ACCEPT; iptables -t nat -A POSTROUTING -o $(ip route show default | awk '/default/{print $5; exit}') -j MASQUERADE
+PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACCEPT; iptables -t nat -D POSTROUTING -o $(ip route show default | awk '/default/{print $5; exit}') -j MASQUERADE
+
+[Peer]
+PublicKey = 7gQcEUJX7SitkrLXBI2y0g5ZmQdDaaam0BogjLBkl28=
+AllowedIPs = 10.8.0.2/32

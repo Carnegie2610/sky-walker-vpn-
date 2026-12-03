@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">Sky Walker VPN</string>
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="connected">Connected</string>
+    <string name="disconnected">Disconnected</string>
+    <string name="no_profile">No profile yet</string>
+    <string name="profile_ip">This device: %1$s</string>
+    <string name="new_profile">New profile</string>
+    <string name="new_profile_confirm">Ask the server for fresh keys and a new tunnel IP? The current profile on this phone will be replaced.</string>
+    <string name="import_profile">Import</string>
+    <string name="paste_config">Paste config</string>
+    <string name="choose_file">Choose .conf file</string>
+    <string name="save">Save</string>
+    <string name="share_label">Share VPN with nearby devices</string>
+    <string name="share_hint">Connect first, then other devices can use this phone\'s VPN as a proxy.</string>
+    <string name="share_on">Set this as the HTTP or SOCKS5 proxy on other devices:\n%1$s\nActive connections: %2$d</string>
+    <string name="share_no_lan">Sharing on port %1$d, but this phone has no Wi-Fi or hotspot address. Turn on Wi-Fi or the hotspot.</string>
+    <string name="share_channel">VPN sharing</string>
+    <string name="share_notification_title">Sharing VPN</string>
+    <string name="share_proxy_at">Proxy at %1$s</string>
+    <string name="stop">Stop</string>
+</resources>

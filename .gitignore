@@ -1,0 +1,37 @@
+# ---- Secrets: NEVER commit these ----
+# WireGuard private/public keys
+server/*.key
+# WireGuard configs contain a PrivateKey line (use the .example templates instead)
+server/wg0.conf
+server/client.conf
+android/app/src/main/res/raw/client.conf
+# Backend's issued-device ledger (holds public keys + what was handed out)
+backend/peers.json
+# Local SDK path / signing info
+android/local.properties
+*.keystore
+*.jks
+
+# ---- Third-party / proprietary ----
+# Geny APK and anything extracted from it — not ours to redistribute
+geny/
+
+# ---- Build output & tooling junk ----
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/captures/
+.idea/
+*.iml
+*.apk
+*.aab
+
+# ---- OS / editor noise ----
+.DS_Store
+*~
+*.swp
+
+# Python bytecode
+__pycache__/
+*.pyc

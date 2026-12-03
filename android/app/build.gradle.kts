@@ -1,0 +1,54 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+}
+
+android {
+    namespace = "com.skywalker.vpn"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.skywalker.vpn"
+        minSdk = 24
+        targetSdk = 34
+        versionCode = 3
+        versionName = "0.3.0"
+
+        // Where the app asks for its own WireGuard profile (backend/server.py).
+        // Override without editing:  ./gradlew assembleDebug -Pskywalker.backend=http://IP:8080
+        val backendUrl = (project.findProperty("skywalker.backend") as String?)
+            ?: "http://192.168.1.137:8080"
+        buildConfigField("String", "BACKEND_URL", "\"$backendUrl\"")
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    buildFeatures {
+        viewBinding = true
+        buildConfig = true
+    }
+}
+
+dependencies {
+    implementation(libs.core.ktx)
+    implementation(libs.appcompat)
+    implementation(libs.material)
+    implementation(libs.constraintlayout)
+    implementation(libs.lifecycle.runtime.ktx)
+    // Official WireGuard embeddable tunnel (bundles wireguard-go native libs)
+    implementation(libs.wireguard.tunnel)
+}

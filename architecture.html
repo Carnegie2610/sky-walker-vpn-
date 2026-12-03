@@ -1,0 +1,339 @@
+<title>Sky Walker VPN Architecture</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* Layout: single reading column; a wide SVG flow figure, then dependency cards in a responsive grid. */
+  :root{
+    --bg:#f4f6fb; --surface:#ffffff; --surface-2:#eef1f8;
+    --fg:#141a26; --muted:#5a6680; --line:#d4dae8;
+    --accent:#1f74e6;        /* the encrypted tunnel / active path */
+    --accent-soft:#dce9fd;
+    --ok:#1f9e63; --ok-soft:#dbf3e6;
+    --warn:#b7791f;
+    --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+    --sans:'Inter',system-ui,-apple-system,sans-serif;
+    --display:'Space Grotesk','Inter',system-ui,sans-serif;
+  }
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+    --bg:#0d1017; --surface:#161b26; --surface-2:#1d2432;
+    --fg:#e8ecf5; --muted:#9aa6c0; --line:#2a3242;
+    --accent:#5fa2ff; --accent-soft:#17283f;
+    --ok:#4cc98a; --ok-soft:#133227; --warn:#e0b25a;
+    color-scheme:dark;
+  }}
+  :root[data-theme="dark"]{
+    --bg:#0d1017; --surface:#161b26; --surface-2:#1d2432;
+    --fg:#e8ecf5; --muted:#9aa6c0; --line:#2a3242;
+    --accent:#5fa2ff; --accent-soft:#17283f;
+    --ok:#4cc98a; --ok-soft:#133227; --warn:#e0b25a;
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--fg);font-family:var(--sans);line-height:1.55;
+    -webkit-font-smoothing:antialiased}
+  .wrap{max-width:860px;margin:0 auto;
+    padding-left:max(18px,env(safe-area-inset-left,0px));
+    padding-right:max(18px,env(safe-area-inset-right,0px));
+    padding-block:48px 72px}
+  h1,h2,h3{font-family:var(--display);text-wrap:balance;line-height:1.15;margin:0}
+  h1{font-size:clamp(28px,5vw,40px);letter-spacing:-.02em}
+  h2{font-size:clamp(20px,3.4vw,26px);letter-spacing:-.01em;margin-top:8px}
+  h3{font-size:16px}
+  .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;
+    color:var(--accent);margin-bottom:14px}
+  .lede{color:var(--muted);font-size:17px;max-width:62ch;margin-top:14px}
+  .mono{font-family:var(--mono)}
+  code{font-family:var(--mono);font-size:.86em;background:var(--surface-2);padding:1px 6px;
+    border-radius:5px;border:1px solid var(--line)}
+  section{margin-top:54px}
+  .section-head{margin-bottom:22px}
+  .section-head p{color:var(--muted);margin:8px 0 0;max-width:64ch}
+
+  /* figure */
+  figure{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:16px;
+    padding:22px 18px 16px;overflow:hidden}
+  .scroll{overflow-x:auto}
+  figure svg{display:block;min-width:620px;width:100%;height:auto}
+  figcaption{color:var(--muted);font-size:13.5px;margin-top:14px;padding-top:14px;
+    border-top:1px solid var(--line)}
+
+  /* flow steps */
+  ol.steps{list-style:none;counter-reset:s;padding:0;margin:0;display:grid;gap:12px}
+  ol.steps li{counter-increment:s;position:relative;background:var(--surface);
+    border:1px solid var(--line);border-radius:12px;padding:16px 18px 16px 56px}
+  ol.steps li::before{content:counter(s);position:absolute;left:14px;top:14px;
+    width:28px;height:28px;border-radius:8px;background:var(--accent-soft);color:var(--accent);
+    font-family:var(--mono);font-weight:600;font-size:14px;display:grid;place-items:center}
+  ol.steps strong{font-family:var(--display)}
+  ol.steps p{margin:4px 0 0;color:var(--muted);font-size:14.5px}
+
+  /* dependency cards */
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;
+    display:flex;flex-direction:column;gap:10px;min-width:0}
+  .card .tag{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--muted)}
+  .card h3{font-size:15.5px}
+  .card .where{font-family:var(--mono);font-size:12px;color:var(--accent);word-break:break-word}
+  .card p{margin:0;font-size:14px;color:var(--muted)}
+  .deps{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;
+    border-top:1px dashed var(--line);padding-top:10px}
+  .deps li{font-size:13px;display:flex;gap:8px;align-items:baseline}
+  .deps li::before{content:"→";color:var(--accent);font-family:var(--mono)}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;
+    padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:var(--surface-2)}
+  .pill.done{color:var(--ok);background:var(--ok-soft);border-color:transparent}
+  .pill.plan{color:var(--warn)}
+
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  .scroll table{min-width:520px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  td .mono{font-size:13px}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:16px;font-size:13px;color:var(--muted)}
+  .legend span{display:inline-flex;align-items:center;gap:7px}
+  .sw{width:22px;height:0;border-top-width:3px;border-top-style:solid;display:inline-block}
+  footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+</style>
+
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow">System Architecture · v1 (Milestone 1, verified)</div>
+    <h1>Sky Walker VPN</h1>
+    <p class="lede">A WireGuard VPN you built and run. Every app on the phone sends its traffic
+    into a local tunnel interface; the WireGuard engine encrypts it and ships it to a server you
+    control, which decrypts it and forwards it to the internet under the server's own address.
+    This page shows each component, where it lives, and what it depends on.</p>
+  </header>
+
+  <!-- ============ FLOW DIAGRAM ============ -->
+  <section>
+    <div class="section-head">
+      <h2>How one request travels</h2>
+      <p>The blue path is the encrypted WireGuard tunnel — the single link that, when cut,
+      took the phone offline during the kill-switch test. Grey arrows are plain, in-the-clear hops.</p>
+    </div>
+    <figure>
+      <div class="scroll">
+      <svg viewBox="0 0 1180 400" role="img"
+        aria-label="A browser request on the phone goes to tun0, is read and encrypted by the wireguard-go engine configured by the Sky Walker app and client.conf, crosses the encrypted WireGuard tunnel on UDP port 51820 over the Wi-Fi to the laptop server's wg0 interface, which decrypts it, then netfilter masquerades it out the laptop's upstream Wi-Fi to the internet. Replies return along the same path reversed.">
+        <defs>
+          <marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+            <polygon points="0,0 9,4.5 0,9" fill="currentColor"/>
+          </marker>
+          <marker id="arA" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+            <polygon points="0,0 9,4.5 0,9" fill="var(--accent)"/>
+          </marker>
+        </defs>
+
+        <!-- group backgrounds -->
+        <rect x="8" y="30" width="560" height="344" rx="14" fill="var(--surface-2)" stroke="var(--line)"/>
+        <rect x="628" y="30" width="420" height="344" rx="14" fill="var(--surface-2)" stroke="var(--line)"/>
+        <text x="28" y="54" font-family="var(--mono)" font-size="13" fill="var(--muted)">YOUR PHONE</text>
+        <text x="648" y="54" font-family="var(--mono)" font-size="13" fill="var(--muted)">LAPTOP SERVER</text>
+        <text x="1070" y="54" font-family="var(--mono)" font-size="13" fill="var(--muted)">INTERNET</text>
+
+        <!-- feeders (control plane) -->
+        <g font-family="var(--sans)">
+        <rect x="206" y="80" width="150" height="48" rx="10" fill="var(--surface)" stroke="var(--line)"/>
+        <text x="281" y="100" text-anchor="middle" font-size="13" fill="var(--fg)">Sky Walker app</text>
+        <text x="281" y="116" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--mono)">MainActivity.kt</text>
+
+        <rect x="388" y="80" width="160" height="48" rx="10" fill="var(--surface)" stroke="var(--line)"/>
+        <text x="468" y="100" text-anchor="middle" font-size="13" fill="var(--fg)">client.conf</text>
+        <text x="468" y="116" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--mono)">keys · endpoint</text>
+        </g>
+
+        <!-- spine nodes, y center 250 -->
+        <g font-family="var(--sans)">
+        <!-- n1 apps -->
+        <rect x="24" y="220" width="150" height="60" rx="10" fill="var(--surface)" stroke="var(--line)"/>
+        <text x="99" y="246" text-anchor="middle" font-size="13.5" fill="var(--fg)">Phone apps</text>
+        <text x="99" y="264" text-anchor="middle" font-size="11" fill="var(--muted)">browser · chat · …</text>
+        <!-- n2 tun0 -->
+        <rect x="206" y="220" width="150" height="60" rx="10" fill="var(--surface)" stroke="var(--line)"/>
+        <text x="281" y="246" text-anchor="middle" font-size="13.5" fill="var(--fg)">tun0</text>
+        <text x="281" y="264" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--mono)">10.8.0.2</text>
+        <!-- n3 engine -->
+        <rect x="388" y="220" width="160" height="60" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+        <text x="468" y="244" text-anchor="middle" font-size="13.5" fill="var(--fg)">wireguard-go</text>
+        <text x="468" y="262" text-anchor="middle" font-size="11" fill="var(--muted)">encrypts</text>
+        <!-- n4 wg0 -->
+        <rect x="648" y="220" width="150" height="60" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+        <text x="723" y="244" text-anchor="middle" font-size="13.5" fill="var(--fg)">wg0</text>
+        <text x="723" y="262" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--mono)">10.8.0.1 · decrypts</text>
+        <!-- n5 nat -->
+        <rect x="838" y="220" width="170" height="60" rx="10" fill="var(--surface)" stroke="var(--line)"/>
+        <text x="923" y="244" text-anchor="middle" font-size="13.5" fill="var(--fg)">netfilter NAT</text>
+        <text x="923" y="262" text-anchor="middle" font-size="11" fill="var(--muted)">MASQUERADE → wlp1s0</text>
+        <!-- n6 internet -->
+        <rect x="1050" y="220" width="110" height="60" rx="10" fill="var(--surface)" stroke="var(--line)"/>
+        <text x="1105" y="254" text-anchor="middle" font-size="13.5" fill="var(--fg)">Internet</text>
+        </g>
+
+        <!-- control arrows (feeders down into engine) -->
+        <g stroke="currentColor" fill="none" opacity="0.65" stroke-dasharray="4 4">
+          <path d="M281,128 L281,160 L468,160 L468,218" marker-end="url(#ar)"/>
+        </g>
+        <path d="M468,128 L468,218" stroke="currentColor" fill="none" opacity="0.65"
+          stroke-dasharray="4 4" marker-end="url(#ar)"/>
+        <text x="330" y="152" font-size="11" fill="var(--muted)" font-family="var(--mono)">starts tunnel</text>
+        <text x="476" y="150" font-size="11" fill="var(--muted)" font-family="var(--mono)">config</text>
+
+        <!-- data-plane arrows (grey) -->
+        <g stroke="currentColor" fill="none" stroke-width="2">
+          <line x1="174" y1="250" x2="204" y2="250" marker-end="url(#ar)"/>
+          <line x1="356" y1="250" x2="386" y2="250" marker-end="url(#ar)"/>
+          <line x1="1008" y1="250" x2="1048" y2="250" marker-end="url(#ar)"/>
+        </g>
+        <text x="189" y="240" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--mono)">route</text>
+        <text x="371" y="240" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--mono)">reads</text>
+
+        <!-- NAT -> internet already grey; wg0 -> nat grey -->
+        <line x1="798" y1="250" x2="836" y2="250" stroke="currentColor" stroke-width="2" marker-end="url(#ar)"/>
+
+        <!-- ENCRYPTED TUNNEL (accent) n3 -> n4 -->
+        <line x1="548" y1="244" x2="646" y2="244" stroke="var(--accent)" stroke-width="3.5" marker-end="url(#arA)"/>
+        <text x="597" y="214" text-anchor="middle" font-size="11.5" fill="var(--accent)" font-family="var(--mono)">WireGuard</text>
+        <text x="597" y="229" text-anchor="middle" font-size="11" fill="var(--accent)" font-family="var(--mono)">UDP 51820</text>
+
+        <!-- return path (reversed, below) -->
+        <line x1="646" y1="268" x2="550" y2="268" stroke="var(--accent)" stroke-width="2" opacity="0.55" marker-end="url(#arA)"/>
+        <text x="300" y="330" font-size="11.5" fill="var(--muted)" font-family="var(--mono)">replies return along the same path, reversed</text>
+        <line x1="1105" y1="300" x2="1105" y2="312" stroke="currentColor" opacity="0"/>
+        <path d="M1050,296 C820,360 500,360 290,322" stroke="currentColor" fill="none"
+          opacity="0.35" stroke-dasharray="2 5" marker-end="url(#ar)"/>
+      </svg>
+      </div>
+      <div class="legend">
+        <span><i class="sw" style="border-color:var(--accent)"></i> encrypted WireGuard tunnel</span>
+        <span><i class="sw" style="border-color:var(--fg)"></i> plain hop (in the clear)</span>
+        <span><i class="sw" style="border-color:var(--muted);border-top-style:dashed"></i> control / setup</span>
+      </div>
+      <figcaption>One browser request, phone to internet. The phone's default route sends every
+      app's packets into <code>tun0</code>; <code>wireguard-go</code> (configured once by the app from
+      <code>client.conf</code>) encrypts them and sends them over the Wi-Fi to the server's
+      <code>wg0</code>, which decrypts and lets the kernel masquerade them out to the internet. Cut the
+      blue link and the phone has no path out — which is exactly what the kill-switch test showed.</figcaption>
+    </figure>
+  </section>
+
+  <!-- ============ NUMBERED FLOW ============ -->
+  <section>
+    <div class="section-head"><h2>The same path in words</h2></div>
+    <ol class="steps">
+      <li><strong>An app sends a packet.</strong><p>Because Sky Walker set the phone's default route to the tunnel, the packet goes to <code>tun0</code> (<span class="mono">10.8.0.2</span>) instead of straight out Wi-Fi.</p></li>
+      <li><strong>The engine encrypts it.</strong><p><code>wireguard-go</code> reads <code>tun0</code>, encrypts the packet to the server's public key, and wraps it in a UDP datagram.</p></li>
+      <li><strong>It crosses the tunnel.</strong><p>The datagram leaves the phone over Wi-Fi to the server's <code>Endpoint</code> — <span class="mono">192.168.1.137:51820</span>. This is the only link that must reach the server.</p></li>
+      <li><strong>The server decrypts it.</strong><p><code>wg0</code> (<span class="mono">10.8.0.1</span>) verifies and decrypts the packet, recovering the original request.</p></li>
+      <li><strong>The kernel forwards it out.</strong><p>netfilter <code>MASQUERADE</code> rewrites the source to the server's upstream interface (<code>wlp1s0</code>) and sends it to the internet. Replies retrace every step in reverse.</p></li>
+    </ol>
+  </section>
+
+  <!-- ============ COMPONENTS + DEPENDENCIES ============ -->
+  <section>
+    <div class="section-head">
+      <h2>Components &amp; what each depends on</h2>
+      <p>Four pieces in play today. Each <code>→</code> line is a hard dependency — remove it and the
+      component can't do its job.</p>
+    </div>
+    <div class="grid">
+
+      <div class="card">
+        <span class="tag">Phone · UI layer</span>
+        <h3>Sky Walker app</h3>
+        <span class="where">MainActivity.kt · SkyTunnel.kt</span>
+        <p>The one-button Kotlin app. Asks Android for VPN consent, loads the profile, and tells the engine to go up or down.</p>
+        <ul class="deps">
+          <li>WireGuard tunnel library (to run the tunnel)</li>
+          <li>Android <code>VpnService</code> consent (to capture traffic)</li>
+          <li><code>client.conf</code> (the profile to load)</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <span class="tag">Phone · engine</span>
+        <h3>wireguard-go</h3>
+        <span class="where">com.wireguard.android:tunnel (GoBackend)</span>
+        <p>The real WireGuard implementation, bundled as a native <code>.so</code>. Creates <code>tun0</code>, encrypts outbound, decrypts replies.</p>
+        <ul class="deps">
+          <li>Keys + endpoint from <code>client.conf</code></li>
+          <li>A reachable server <code>Endpoint</code></li>
+          <li>The TUN file descriptor from <code>VpnService</code></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <span class="tag">Phone · config</span>
+        <h3>client.conf</h3>
+        <span class="where">app/src/main/res/raw/client.conf</span>
+        <p>The profile: the phone's private key, the server's public key, the tunnel address, and the server endpoint.</p>
+        <ul class="deps">
+          <li>Server's <strong>public</strong> key (to trust the server)</li>
+          <li>Server's reachable IP + port <span class="mono">:51820</span></li>
+          <li>Its own address <span class="mono">10.8.0.2/32</span></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <span class="tag">Laptop · server</span>
+        <h3>wg0 + netfilter</h3>
+        <span class="where">/etc/wireguard/wg0.conf</span>
+        <p>The server interface that terminates the tunnel, plus the firewall rules that forward decrypted traffic to the internet.</p>
+        <ul class="deps">
+          <li>Server private key + client's <strong>public</strong> key</li>
+          <li><code>net.ipv4.ip_forward = 1</code></li>
+          <li><code>MASQUERADE</code> out the real upstream (<code>wlp1s0</code>)</li>
+          <li>An independent internet uplink</li>
+        </ul>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ============ TRUST ============ -->
+  <section>
+    <div class="section-head">
+      <h2>The trust model: one key pair each way</h2>
+      <p>WireGuard has no passwords. Each side holds its own private key and the other side's public
+      key — that mutual pairing is what authenticates the tunnel.</p>
+    </div>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>Key</th><th>Lives on</th><th>Shared with</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td>Client private</td><td class="mono">phone (client.conf)</td><td>no one</td><td>Signs/decrypts the phone's side</td></tr>
+        <tr><td>Client public</td><td class="mono">laptop (wg0 peer)</td><td>the server</td><td>Lets the server recognise this phone</td></tr>
+        <tr><td>Server private</td><td class="mono">laptop (wg0)</td><td>no one</td><td>Signs/decrypts the server's side</td></tr>
+        <tr><td>Server public</td><td class="mono">phone (client.conf)</td><td>the client</td><td>Lets the phone trust this server</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p style="color:var(--muted);font-size:14px;margin-top:14px">Because the keys are hardcoded for
+    one device, this is a <strong>one-phone</strong> system today. Giving other people access without
+    hand-editing the server is the job of the planned backend.</p>
+  </section>
+
+  <!-- ============ ROADMAP ============ -->
+  <section>
+    <div class="section-head">
+      <h2>Where this fits the roadmap</h2>
+      <p>The diagram above is Milestone 1 — built and verified end-to-end. The next pieces bolt onto
+      the same spine.</p>
+    </div>
+    <div class="grid">
+      <div class="card"><span class="pill done">● M1 · done</span><h3>Basic tunnel</h3><p>Everything on this page: app, engine, server, NAT. Proven by the kill-switch test.</p></div>
+      <div class="card"><span class="pill done">● M2 · done</span><h3>Config import</h3><p>Scan/paste a <code>.conf</code> or QR so each user gets unique keys instead of the bundled one.</p></div>
+      <div class="card"><span class="pill done">● M3 · done</span><h3>Backend API</h3><p>A service that creates a <code>wg0</code> peer on demand and returns a fresh profile — turns one-phone into many.</p></div>
+      <div class="card"><span class="pill done">● M4 · done</span><h3>Device sharing</h3><p>Add <code>hev-socks5-tunnel</code> so one phone re-shares its tunnel to other devices (the Geny-style feature).</p></div>
+    </div>
+  </section>
+
+  <footer>
+    Sky Walker VPN · Milestone 1 architecture. Addresses and interface names reflect the verified
+    local test (phone <span class="mono">10.8.0.2</span> ↔ server <span class="mono">10.8.0.1</span>,
+    upstream <span class="mono">wlp1s0</span>); on a real VPS, <code>wlp1s0</code> becomes the VPS's
+    network interface and the endpoint becomes its public IP.
+  </footer>
+
+</div>
