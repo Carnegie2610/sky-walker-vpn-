@@ -11,8 +11,8 @@ android {
         applicationId = "com.skywalker.vpn"
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
 
         // Where the app asks for its own WireGuard profile (backend/server.py).
         // Override without editing:  ./gradlew assembleDebug -Pskywalker.backend=http://IP:8080

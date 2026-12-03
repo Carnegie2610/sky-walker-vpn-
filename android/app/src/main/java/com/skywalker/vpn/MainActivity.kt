@@ -196,8 +196,9 @@ class MainActivity : AppCompatActivity() {
                 setStatus("Disconnected")
                 if (connectAfter) requestConsentAndConnect()
             } catch (t: Throwable) {
-                setStatus("Couldn't reach server — tap Import to add a profile manually")
-                toast("${BuildConfig.BACKEND_URL}: ${t.message ?: t.javaClass.simpleName}")
+                android.util.Log.e("SkyWalker", "provision failed for ${BuildConfig.BACKEND_URL}", t)
+                setStatus("Couldn't get a profile — tap Import to add one manually")
+                toast("${t.javaClass.simpleName}: ${t.message ?: "no detail"}")
             } finally {
                 setBusy(false)
             }
