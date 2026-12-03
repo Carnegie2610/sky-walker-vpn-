@@ -35,3 +35,8 @@ android/captures/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Backend runtime secrets
+backend/api_token.txt
+backend/cert.pem
+backend/key.pem

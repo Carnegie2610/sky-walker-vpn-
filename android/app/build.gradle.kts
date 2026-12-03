@@ -19,6 +19,11 @@ android {
         val backendUrl = (project.findProperty("skywalker.backend") as String?)
             ?: "http://192.168.1.137:8080"
         buildConfigField("String", "BACKEND_URL", "\"$backendUrl\"")
+
+        // Shared secret for the provisioning backend. Set it at build time:
+        //   ./gradlew assembleDebug -Pskywalker.token=<token from backend/api_token.txt>
+        val backendToken = (project.findProperty("skywalker.token") as String?) ?: ""
+        buildConfigField("String", "BACKEND_TOKEN", "\"$backendToken\"")
     }
 
     buildTypes {

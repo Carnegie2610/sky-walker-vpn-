@@ -13,13 +13,14 @@ import java.net.URL
  */
 object Provisioner {
 
-    fun provision(baseUrl: String): String {
+    fun provision(baseUrl: String, token: String = ""): String {
         val conn = URL(baseUrl.trimEnd('/') + "/provision").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
             conn.connectTimeout = 5_000
             conn.readTimeout = 15_000
             conn.doOutput = true
+            if (token.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer $token")
             conn.setFixedLengthStreamingMode(0)
 
             val code = conn.responseCode

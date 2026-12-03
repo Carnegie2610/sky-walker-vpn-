@@ -189,7 +189,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val cfg = withContext(Dispatchers.IO) {
-                    store.save(Provisioner.provision(BuildConfig.BACKEND_URL))
+                    store.save(Provisioner.provision(BuildConfig.BACKEND_URL, BuildConfig.BACKEND_TOKEN))
                 }
                 config = cfg
                 showProfile()
