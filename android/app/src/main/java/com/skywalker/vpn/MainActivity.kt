@@ -18,7 +18,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.skywalker.vpn.databinding.ActivityMainBinding
 import com.wireguard.android.backend.Tunnel
-import com.wireguard.config.Config
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -31,7 +30,9 @@ import kotlinx.coroutines.withContext
  *      (POST /provision) for fresh keys + a tunnel IP and saves them (ConfigStore).
  *      Fallback: import a .conf by pasting it or picking a file.
  *   2. Ask Android for VPN consent (VpnService.prepare)
- *   3. GoBackend (owned by [Vpn]) brings the tunnel UP/DOWN on a background thread
+ *   3. GoBackend (owned by [Vpn]) brings the tunnel UP/DOWN on a background thread.
+ *      With stealth on (and a profile that has a transport), WireGuard is carried
+ *      over WebSocket/TLS through [StealthRelay] so it looks like HTTPS on the wire.
  *   4. Optional: share the tunnel with nearby devices via [ShareService] (proxy on :8899)
  */
 class MainActivity : AppCompatActivity() {
@@ -40,7 +41,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var store: ConfigStore
 
     @Volatile private var desiredUp = false
-    private var config: Config? = null
+    private var profile: ConfigStore.Profile? = null
     private var busy = false
 
     // Android VPN consent dialog result
@@ -74,19 +75,22 @@ class MainActivity : AppCompatActivity() {
         binding.newProfileButton.setOnClickListener { confirmNewProfile() }
         binding.importButton.setOnClickListener { showImportOptions() }
         binding.shareSwitch.setOnClickListener { toggleSharing() }
+        binding.stealthSwitch.isChecked = stealthPref
+        binding.stealthSwitch.setOnCheckedChangeListener { _, on -> stealthPref = on }
 
         setStatus("Disconnected")
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { Vpn.state.collect { reflectState(it) } }
+                launch { Vpn.stealth.collect { showConnectedStatus() } }
                 launch { ShareService.info.collect { reflectSharing(it) } }
                 launch { ShareService.error.collect { if (it != null) toast(it) } }
             }
         }
         lifecycleScope.launch {
-            config = withContext(Dispatchers.IO) { store.load() }
+            profile = withContext(Dispatchers.IO) { store.load() }
             showProfile()
-            if (config == null) fetchProfile(connectAfter = false)
+            if (profile == null) fetchProfile(connectAfter = false)
         }
     }
 
@@ -96,7 +100,7 @@ class MainActivity : AppCompatActivity() {
         if (busy) return
         if (desiredUp) {
             applyState(Tunnel.State.DOWN)
-        } else if (config == null) {
+        } else if (profile == null) {
             // No profile yet (e.g. backend was unreachable at launch): get one, then connect.
             fetchProfile(connectAfter = true)
         } else {
@@ -113,8 +117,8 @@ class MainActivity : AppCompatActivity() {
 
     /** setState touches the network, so it must run off the main thread. */
     private fun applyState(target: Tunnel.State) {
-        val cfg = config
-        if (target == Tunnel.State.UP && cfg == null) {
+        val prof = profile
+        if (target == Tunnel.State.UP && prof == null) {
             setStatus("No profile yet")
             return
         }
@@ -122,7 +126,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    Vpn.setState(applicationContext, target, if (target == Tunnel.State.UP) cfg else null)
+                    Vpn.setState(applicationContext, target, prof, stealthPref)
                 }
             } catch (t: Throwable) {
                 setStatus("Error: ${t.message}")
@@ -133,7 +137,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun reflectState(state: Tunnel.State) {
         desiredUp = state == Tunnel.State.UP
-        setStatus(if (desiredUp) "Connected" else "Disconnected")
+        showConnectedStatus()
         binding.connectButton.text =
             getString(if (desiredUp) R.string.disconnect else R.string.connect)
         updateControls()
@@ -188,10 +192,10 @@ class MainActivity : AppCompatActivity() {
         setStatus("Getting your profile…")
         lifecycleScope.launch {
             try {
-                val cfg = withContext(Dispatchers.IO) {
-                    store.save(Provisioner.provision(BuildConfig.BACKEND_URL, BuildConfig.BACKEND_TOKEN))
+                val issued = withContext(Dispatchers.IO) {
+                    Provisioner.provision(BuildConfig.BACKEND_URL, BuildConfig.BACKEND_TOKEN)
                 }
-                config = cfg
+                profile = withContext(Dispatchers.IO) { store.save(issued.config, issued.transport) }
                 showProfile()
                 setStatus("Disconnected")
                 if (connectAfter) requestConsentAndConnect()
@@ -246,7 +250,8 @@ class MainActivity : AppCompatActivity() {
     private fun importText(text: String) {
         lifecycleScope.launch {
             try {
-                config = withContext(Dispatchers.IO) { store.save(text.trim() + "\n") }
+                // A pasted .conf carries no transport: it connects over plain UDP.
+                profile = withContext(Dispatchers.IO) { store.save(text.trim() + "\n", null) }
                 showProfile()
                 toast("Profile imported")
             } catch (t: Throwable) {
@@ -258,9 +263,23 @@ class MainActivity : AppCompatActivity() {
     // ---- UI helpers ------------------------------------------------------------
 
     private fun showProfile() {
-        binding.profileText.text = config?.let { getString(R.string.profile_ip, ConfigStore.describe(it)) }
+        binding.profileText.text = profile?.let { getString(R.string.profile_ip, ConfigStore.describe(it.config)) }
             ?: getString(R.string.no_profile)
+        updateControls()
     }
+
+    private fun showConnectedStatus() {
+        if (!desiredUp) {
+            setStatus("Disconnected")
+            return
+        }
+        val link = Vpn.stealth.value
+        setStatus(if (link == null) "Connected" else "Connected · stealth $link")
+    }
+
+    private var stealthPref: Boolean
+        get() = getPreferences(MODE_PRIVATE).getBoolean("stealth", true)
+        set(value) = getPreferences(MODE_PRIVATE).edit().putBoolean("stealth", value).apply()
 
     private fun setBusy(value: Boolean) {
         busy = value
@@ -273,6 +292,8 @@ class MainActivity : AppCompatActivity() {
         binding.newProfileButton.isEnabled = !busy && !desiredUp
         binding.importButton.isEnabled = !busy && !desiredUp
         binding.shareSwitch.isEnabled = desiredUp
+        // Stealth needs a transport from the backend; it can't change mid-connection.
+        binding.stealthSwitch.isEnabled = !busy && !desiredUp && profile?.transport != null
     }
 
     private fun setStatus(text: String) {

@@ -1,0 +1,24 @@
+[Unit]
+Description=Sky Walker VPN stealth bridge (WireGuard over WebSocket/TLS)
+After=network-online.target wg-quick@wg0.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Unprivileged throwaway user; may bind :443 and nothing else.
+DynamicUser=yes
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+# systemd hands the cert/key to the service (the key stays root/owner-only on disk).
+LoadCredential=cert:__PROJECT__/bridge/cert.pem
+LoadCredential=key:__PROJECT__/bridge/key.pem
+# Values filled in by deploy/install.sh
+ExecStart=/usr/local/bin/skywalker-bridge -listen __LISTEN__ -path __WSPATH__ -wg 127.0.0.1:51820 -cert ${CREDENTIALS_DIRECTORY}/cert -key ${CREDENTIALS_DIRECTORY}/key
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

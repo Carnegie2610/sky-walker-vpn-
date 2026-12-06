@@ -40,3 +40,8 @@ __pycache__/
 backend/api_token.txt
 backend/cert.pem
 backend/key.pem
+
+# Stealth bridge: TLS key/cert and the built binary
+bridge/cert.pem
+bridge/key.pem
+bridge/skywalker-bridge

@@ -43,6 +43,17 @@
         app:layout_constraintEnd_toEndOf="parent"
         android:layout_marginTop="8dp" />
 
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/stealthSwitch"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/stealth_label"
+        android:enabled="false"
+        app:layout_constraintTop_toBottomOf="@id/profileText"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        android:layout_marginTop="16dp" />
+
     <Button
         android:id="@+id/connectButton"
         android:layout_width="wrap_content"

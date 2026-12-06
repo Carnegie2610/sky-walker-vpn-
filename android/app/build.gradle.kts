@@ -11,8 +11,8 @@ android {
         applicationId = "com.skywalker.vpn"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
 
         // Where the app asks for its own WireGuard profile (backend/server.py).
         // Override without editing:  ./gradlew assembleDebug -Pskywalker.backend=http://IP:8080
@@ -42,6 +42,10 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    testOptions {
+        // android.util.Log etc. return defaults in JVM unit tests instead of throwing
+        unitTests.isReturnDefaultValues = true
+    }
     buildFeatures {
         viewBinding = true
         buildConfig = true
@@ -56,4 +60,6 @@ dependencies {
     implementation(libs.lifecycle.runtime.ktx)
     // Official WireGuard embeddable tunnel (bundles wireguard-go native libs)
     implementation(libs.wireguard.tunnel)
+
+    testImplementation(libs.junit)
 }

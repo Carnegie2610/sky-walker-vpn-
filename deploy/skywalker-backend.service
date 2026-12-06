@@ -11,6 +11,8 @@ Type=simple
 WorkingDirectory=__PROJECT__
 Environment=ENDPOINT=__ENDPOINT__
 Environment=PYTHONUNBUFFERED=1
+# Stealth transport settings (WS_URL, WS_SNI, WS_PRELUDE); written by install.sh
+EnvironmentFile=-/etc/skywalker/stealth.env
 ExecStart=/usr/bin/python3 __PROJECT__/backend/server.py
 Restart=on-failure
 RestartSec=3

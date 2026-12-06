@@ -20,4 +20,5 @@
     <string name="share_notification_title">Sharing VPN</string>
     <string name="share_proxy_at">Proxy at %1$s</string>
     <string name="stop">Stop</string>
+    <string name="stealth_label">Stealth (WebSocket over TLS)</string>
 </resources>

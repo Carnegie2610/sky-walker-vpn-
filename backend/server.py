@@ -5,6 +5,7 @@ Sky Walker VPN - provisioning backend.
 A tiny, dependency-free HTTP(S) service.
 
   POST /provision      -> mint a fresh WireGuard peer, return a ready client.conf
+                          (+ "transport" for stealth mode, if the bridge is set up)
   GET  /peers          -> the ledger of issued peers
   DELETE /peers/<ip>   -> remove a peer from wg0 and the ledger
   GET  /health         -> liveness (no auth)
@@ -29,6 +30,21 @@ TLS (optional)
 If backend/cert.pem and backend/key.pem exist (see deploy/gen-cert.sh), the
 server speaks HTTPS. Otherwise plain HTTP (fine on a trusted LAN; use TLS or a
 reverse proxy before exposing it).
+
+Stealth transport (optional)
+----------------------------
+When WS_URL is set and the bridge certificate exists (bridge/cert.pem, see
+bridge/main.go and deploy/install.sh), /provision also returns
+
+    "transport": {"url": WS_URL, "sni": WS_SNI, "ca_pem": <bridge cert>, "prelude": ...}
+
+and the app carries WireGuard over WebSocket/TLS through the bridge.
+
+    WS_URL      wss://<server>:443/ws
+    WS_SNI      TLS server name the phone presents (default: the WS_URL host)
+    WS_PRELUDE  plain-text HTTP request sent before TLS (default: none).
+                Tokens: [crlf] -> CRLF, [host] -> the SNI name. Example:
+                GET / HTTP/1.1[crlf]Host: [host][crlf][crlf]
 """
 import hmac
 import json
@@ -40,6 +56,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 # ---- configuration (override via environment) --------------------------------
 HERE        = Path(__file__).resolve().parent
@@ -55,6 +72,10 @@ LEDGER      = HERE / "peers.json"
 TOKEN_FILE  = HERE / "api_token.txt"
 CERT_FILE   = HERE / "cert.pem"
 KEY_FILE    = HERE / "key.pem"
+WS_URL      = os.environ.get("WS_URL", "").strip()
+WS_SNI      = os.environ.get("WS_SNI", "").strip()
+WS_PRELUDE  = os.environ.get("WS_PRELUDE", "")
+BRIDGE_CERT = Path(os.environ.get("BRIDGE_CERT", str(PROJECT / "bridge" / "cert.pem")))
 
 
 def load_token() -> str:
@@ -142,6 +163,30 @@ def build_config(priv: str, ip: str) -> str:
     )
 
 
+def expand_prelude(template: str, host: str) -> str:
+    """Turn a one-line WS_PRELUDE into the bytes the phone sends. The bridge reads
+    exactly one HTTP request head before TLS, so it must end with a blank line."""
+    if not template:
+        return ""
+    text = template.replace("[crlf]", "\r\n").replace("[host]", host)
+    if not text.endswith("\r\n\r\n"):
+        text = text.rstrip("\r\n") + "\r\n\r\n"
+    return text
+
+
+def transport() -> dict | None:
+    """Stealth transport for the app, or None if the bridge isn't configured."""
+    if not WS_URL or not BRIDGE_CERT.exists():
+        return None
+    host = WS_SNI or (urlsplit(WS_URL).hostname or "")
+    return {
+        "url": WS_URL,
+        "sni": WS_SNI,
+        "ca_pem": BRIDGE_CERT.read_text(),
+        "prelude": expand_prelude(WS_PRELUDE, host),
+    }
+
+
 class ProvisionError(Exception):
     """The peer could not be added to the live interface; nothing was committed."""
 
@@ -163,13 +208,17 @@ def provision() -> dict:
     })
     ledger["next_host"] = host + 1
     save_ledger(ledger)
-    return {
+    out = {
         "ip": ip,
         "public_key": pub,
         "peer_added": True,
         "peer_message": msg,
         "config": build_config(priv, ip),
     }
+    t = transport()
+    if t:
+        out["transport"] = t
+    return out
 
 
 def delete_peer(ip: str) -> dict:
@@ -217,6 +266,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {
                 "ok": True, "iface": WG_IFACE, "endpoint": ENDPOINT,
                 "server_pubkey": server_pubkey(),
+                "stealth": transport() is not None,
             })
         elif self.path == "/peers":
             if not self._require_auth():
@@ -292,6 +342,11 @@ def main():
     scheme = "https" if (CERT_FILE.exists() and KEY_FILE.exists()) else "http"
     print(f"[backend] Sky Walker provisioning API on {scheme}://0.0.0.0:{LISTEN_PORT}  iface={WG_IFACE}  endpoint={ENDPOINT}")
     print(f"[backend] server pubkey = {server_pubkey()}")
+    if transport():
+        print(f"[backend] stealth transport on: {WS_URL} sni={WS_SNI or '(url host)'}"
+              f" prelude={'yes' if WS_PRELUDE else 'no'}")
+    elif WS_URL:
+        print(f"[backend] WS_URL set but {BRIDGE_CERT} missing - stealth transport off")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

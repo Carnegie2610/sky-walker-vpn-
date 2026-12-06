@@ -7,13 +7,16 @@ import java.net.URL
 
 /**
  * Talks to the Sky Walker backend (backend/server.py).
- * POST /provision -> {"ip": ..., "config": "<wg conf text>", ...}
+ * POST /provision -> {"ip": ..., "config": "<wg conf text>", "transport": {...}?, ...}
  *
  * Blocking: call from a background thread.
  */
 object Provisioner {
 
-    fun provision(baseUrl: String, token: String = ""): String {
+    /** What the backend issued: WireGuard config text, plus the stealth transport if offered. */
+    class Issued(val config: String, val transport: Transport?)
+
+    fun provision(baseUrl: String, token: String = ""): Issued {
         val conn = URL(baseUrl.trimEnd('/') + "/provision").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
@@ -34,8 +37,16 @@ object Provisioner {
                     ?: "HTTP $code"
                 throw IOException("server refused: $why")
             }
-            return json?.optString("config")?.takeIf { it.isNotBlank() }
+            val config = json?.optString("config")?.takeIf { it.isNotBlank() }
                 ?: throw IOException("server sent no config")
+            val transport = json.optJSONObject("transport")?.let {
+                try {
+                    Transport.fromJson(it)
+                } catch (e: Exception) {
+                    throw IOException("server sent a bad transport: ${e.message}")
+                }
+            }
+            return Issued(config, transport)
         } finally {
             conn.disconnect()
         }
