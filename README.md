@@ -9,7 +9,10 @@ one-command server deploy.
 - `backend/`  — dependency-free Python service. `POST /provision` mints a new
   WireGuard peer and returns a ready `client.conf`.
 - `server/`   — WireGuard server config and local up/down scripts.
-- `bridge/`   — stealth bridge (Go, stdlib only): WireGuard over WebSocket/TLS.
+- `go/`       — shared Go code: `wsproto` (WebSocket framing), `bridgesrv`
+  (bridge server), `stealth` (the app's relay). Stdlib only.
+- `bridge/`   — stealth bridge binary (thin `main` over `go/bridgesrv`).
+- `android/golib/` — gomobile wrapper; `build.sh` makes `android/app/libs/skywalker-go.aar`.
 - `deploy/`   — systemd units + `install.sh` to start wg0 + backend + bridge on boot.
 
 ## Secrets (never committed)
@@ -21,6 +24,13 @@ Real keys and configs are git-ignored. Start from the templates:
 Generate keys with `wg genkey` / `wg pubkey`.
 
 ## Build the app
+The app loads a small Go engine (the stealth relay). Build it first, and again
+whenever `go/` or `android/golib/` changes. Needs Go, gomobile + gobind
+(`go install golang.org/x/mobile/cmd/gomobile@latest golang.org/x/mobile/cmd/gobind@latest`)
+and the Android NDK (Android Studio > SDK Manager > NDK):
+
+    android/golib/build.sh          # -> android/app/libs/skywalker-go.aar
+
 System Java is often too old for Android Gradle; use Android Studio's JDK:
 
     cd android
@@ -37,7 +47,8 @@ inside an ordinary-looking HTTPS WebSocket:
     server: skywalker-bridge (:443) -> UDP -> wg0 (127.0.0.1:51820)
 
 - The app keeps the stock WireGuard backend. `StealthRelay` points the Endpoint
-  at a loopback relay and routes the bridge's IP outside the tunnel.
+  at a loopback relay (Go, `go/stealth`, same protocol code as the bridge) and
+  routes the bridge's IP outside the tunnel.
 - The bridge's self-signed certificate is pinned (handed out by `/provision`),
   so the SNI can be any name you like.
 - Optional prelude: a plain-text HTTP request sent before TLS, for networks
@@ -55,10 +66,11 @@ falls back to plain UDP. Profiles imported from a `.conf` always use plain UDP.
 Trade-off: TCP carries the tunnel, so throughput on lossy links is lower than
 plain WireGuard.
 
-Tests (JVM; the last one runs against a live bridge with a UDP echo as `-wg`):
+Tests: the Go tests run the relay against the real bridge code in-process;
+the JVM tests cover the app's Kotlin parts:
 
-    BRIDGE_TEST_URL=wss://127.0.0.1:18443/ws BRIDGE_TEST_CA=bridge/cert.pem \
-      JAVA_HOME=/opt/android-studio/jbr ./gradlew testDebugUnitTest
+    cd go && go test -race ./...
+    cd android && JAVA_HOME=/opt/android-studio/jbr ./gradlew testDebugUnitTest
 
 ## Status
 Milestones 1–4 complete (basic tunnel, config import, provisioning backend,

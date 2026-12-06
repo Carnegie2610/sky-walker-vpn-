@@ -1,7 +1,12 @@
 package com.skywalker.vpn
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.text.format.Formatter
+import android.view.View
 import android.net.Uri
 import android.os.Build
 import android.net.VpnService
@@ -33,12 +38,17 @@ import kotlinx.coroutines.withContext
  *   3. GoBackend (owned by [Vpn]) brings the tunnel UP/DOWN on a background thread.
  *      With stealth on (and a profile that has a transport), WireGuard is carried
  *      over WebSocket/TLS through [StealthRelay] so it looks like HTTPS on the wire.
- *   4. Optional: share the tunnel with nearby devices via [ShareService] (proxy on :8899)
+ *   4. Optional: share the tunnel with nearby devices via [ShareService]: proxy + help
+ *      page + PAC on :8899, WireGuard relay for [DevicesActivity] on :51821, and
+ *      optionally Sky Walker's own Wi-Fi ([OwnHotspot]).
+ *   Also: pick Wi-Fi / mobile data for the tunnel, live speed, connection check,
+ *   connect when the phone starts ([BootReceiver]).
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var store: ConfigStore
+    private lateinit var prefs: Prefs
 
     @Volatile private var desiredUp = false
     private var profile: ConfigStore.Profile? = null
@@ -54,9 +64,20 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-    // Sharing shows an ongoing notification; ask once, but share either way.
-    private val notifPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { ShareService.start(this) }
+    // Sharing shows an ongoing notification and, for Sky Walker Wi-Fi, needs Wi-Fi
+    // permissions. Notifications are optional; the Wi-Fi permission is not.
+    private val sharePermissions =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+            val wifiPerm = wifiPermission()
+            if (prefs.ownWifi && wifiPerm != null && granted[wifiPerm] != true &&
+                ContextCompat.checkSelfPermission(this, wifiPerm) != PackageManager.PERMISSION_GRANTED
+            ) {
+                toast(getString(R.string.wifi_permission_needed))
+            } else {
+                ShareService.start(this, prefs.ownWifi)
+            }
+            binding.shareSwitch.isChecked = ShareService.info.value != null
+        }
 
     // "Import → Choose file"
     private val pickFile =
@@ -70,20 +91,48 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         store = ConfigStore(applicationContext)
+        prefs = Prefs(applicationContext)
 
         binding.connectButton.setOnClickListener { toggle() }
         binding.newProfileButton.setOnClickListener { confirmNewProfile() }
         binding.importButton.setOnClickListener { showImportOptions() }
         binding.shareSwitch.setOnClickListener { toggleSharing() }
-        binding.stealthSwitch.isChecked = stealthPref
-        binding.stealthSwitch.setOnCheckedChangeListener { _, on -> stealthPref = on }
+        binding.checkButton.setOnClickListener { runCheck() }
+        binding.devicesButton.setOnClickListener { startActivity(Intent(this, DevicesActivity::class.java)) }
+        binding.stealthSwitch.isChecked = prefs.stealth
+        binding.stealthSwitch.setOnCheckedChangeListener { _, on -> prefs.stealth = on }
+        binding.bootSwitch.isChecked = prefs.connectOnBoot
+        binding.bootSwitch.setOnCheckedChangeListener { _, on -> prefs.connectOnBoot = on }
+
+        binding.networkGroup.check(
+            when (prefs.network) {
+                NetworkChoice.AUTO -> R.id.netAuto
+                NetworkChoice.WIFI -> R.id.netWifi
+                NetworkChoice.MOBILE -> R.id.netMobile
+            }
+        )
+        binding.networkGroup.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            prefs.network = when (id) {
+                R.id.netWifi -> NetworkChoice.WIFI
+                R.id.netMobile -> NetworkChoice.MOBILE
+                else -> NetworkChoice.AUTO
+            }
+        }
+        binding.shareModeGroup.check(if (prefs.ownWifi) R.id.modeOwn else R.id.modeMine)
+        binding.shareModeGroup.addOnButtonCheckedListener { _, id, checked ->
+            if (checked) prefs.ownWifi = id == R.id.modeOwn
+        }
 
         setStatus("Disconnected")
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { Vpn.state.collect { reflectState(it) } }
                 launch { Vpn.stealth.collect { showConnectedStatus() } }
-                launch { ShareService.info.collect { reflectSharing(it) } }
+                launch { Vpn.via.collect { showConnectedStatus() } }
+                launch { Vpn.traffic.collect { showTraffic(it) } }
+                launch { ShareService.info.collect { reflectSharing() } }
+                launch { ShareService.hotspot(applicationContext).state.collect { reflectSharing() } }
                 launch { ShareService.error.collect { if (it != null) toast(it) } }
             }
         }
@@ -126,7 +175,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    Vpn.setState(applicationContext, target, prof, stealthPref)
+                    Vpn.setState(applicationContext, target, prof, prefs.stealth, prefs.network)
                 }
             } catch (t: Throwable) {
                 setStatus("Error: ${t.message}")
@@ -149,29 +198,99 @@ class MainActivity : AppCompatActivity() {
         if (ShareService.info.value != null) {
             ShareService.stop(this)
         } else if (desiredUp) {
-            if (Build.VERSION.SDK_INT >= 33 &&
-                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-                PackageManager.PERMISSION_GRANTED
-            ) {
-                notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                ShareService.start(this)
-            }
+            val needed = buildList {
+                if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                if (prefs.ownWifi) wifiPermission()?.let { add(it) }
+            }.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+            if (needed.isEmpty()) ShareService.start(this, prefs.ownWifi)
+            else sharePermissions.launch(needed.toTypedArray())
         }
         // The switch follows the real service state, not the tap.
         binding.shareSwitch.isChecked = ShareService.info.value != null
     }
 
-    private fun reflectSharing(info: ShareService.Info?) {
+    /** Permission Android requires to create a local-only hotspot, or null if none. */
+    private fun wifiPermission(): String? = when {
+        Build.VERSION.SDK_INT >= 33 -> Manifest.permission.NEARBY_WIFI_DEVICES
+        Build.VERSION.SDK_INT >= 26 -> Manifest.permission.ACCESS_FINE_LOCATION
+        else -> null
+    }
+
+    private fun reflectSharing() {
+        val info = ShareService.info.value
         binding.shareSwitch.isChecked = info != null
-        binding.shareText.text = when {
-            info == null -> getString(R.string.share_hint)
-            info.addresses.isEmpty() -> getString(R.string.share_no_lan, info.port)
-            else -> getString(
-                R.string.share_on,
-                info.addresses.joinToString("\n") { "$it:${info.port}" },
-                info.connections,
+        val hs = ShareService.hotspot(applicationContext).state.value
+        val parts = mutableListOf<String>()
+        var wifiQr: android.graphics.Bitmap? = null
+        if (info == null) {
+            parts += getString(R.string.share_hint)
+        } else {
+            if (info.ownWifi) when (hs) {
+                is OwnHotspot.State.On -> {
+                    parts += getString(R.string.share_wifi_on, hs.ssid, hs.password)
+                    wifiQr = runCatching { QrCodes.bitmap(OwnHotspot.wifiQrText(hs.ssid, hs.password), 480) }.getOrNull()
+                }
+                OwnHotspot.State.Starting, OwnHotspot.State.Off -> parts += getString(R.string.share_wifi_starting)
+                is OwnHotspot.State.Failed -> parts += getString(R.string.share_wifi_failed, hs.reason)
+            } else {
+                parts += getString(R.string.share_hotspot_note)
+            }
+            val host = info.addresses.firstOrNull()
+            parts += if (host == null) getString(R.string.share_no_lan, info.port)
+            else getString(
+                R.string.share_on, host, info.port,
+                info.addresses.joinToString(", ") { "$it:${info.port}" },
+                info.connections, info.wgDevices,
             )
+        }
+        binding.shareText.text = parts.joinToString("\n\n")
+        binding.wifiQr.visibility = if (wifiQr != null) View.VISIBLE else View.GONE
+        binding.wifiQr.setImageBitmap(wifiQr)
+        updateControls()
+    }
+
+    // ---- live traffic / connection check ---------------------------------------
+
+    private fun showTraffic(t: Vpn.Traffic) {
+        binding.trafficBox.visibility = if (desiredUp && t.connectedSinceMs > 0) View.VISIBLE else View.GONE
+        if (!desiredUp) return
+        binding.speedText.text = getString(R.string.speed_line, rate(t.rxPerSec), rate(t.txPerSec))
+        binding.speedChart.setData(t.history)
+        val secs = (System.currentTimeMillis() - t.connectedSinceMs) / 1000
+        val hs = if (t.handshakeAgeSec < 0) getString(R.string.handshake_none) else duration(t.handshakeAgeSec) + " ago"
+        binding.trafficDetails.text = getString(
+            R.string.traffic_details,
+            Formatter.formatShortFileSize(this, t.rxTotal),
+            Formatter.formatShortFileSize(this, t.txTotal),
+            duration(secs), hs,
+        )
+    }
+
+    private fun rate(bytesPerSec: Long) = Formatter.formatShortFileSize(this, bytesPerSec) + "/s"
+
+    private fun duration(secs: Long) = when {
+        secs < 60 -> "${secs}s"
+        secs < 3600 -> "${secs / 60}m ${secs % 60}s"
+        else -> "${secs / 3600}h ${secs % 3600 / 60}m"
+    }
+
+    private fun runCheck() {
+        binding.checkButton.isEnabled = false
+        binding.checkButton.text = getString(R.string.checking)
+        lifecycleScope.launch {
+            val r = withContext(Dispatchers.IO) { ConnectionCheck.run(applicationContext) }
+            binding.checkButton.isEnabled = true
+            binding.checkButton.text = getString(R.string.check_connection)
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle(r.headline)
+                .setMessage(r.lines.joinToString("\n"))
+                .setPositiveButton(android.R.string.ok, null)
+                .setNeutralButton(R.string.copy_summary) { _, _ ->
+                    getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("Sky Walker check", r.summary))
+                    toast(getString(R.string.copied))
+                }
+                .show()
         }
     }
 
@@ -274,12 +393,9 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val link = Vpn.stealth.value
-        setStatus(if (link == null) "Connected" else "Connected · stealth $link")
+        val via = Vpn.via.value?.let { " via $it" } ?: ""
+        setStatus(if (link == null) "Connected$via" else "Connected$via · stealth $link")
     }
-
-    private var stealthPref: Boolean
-        get() = getPreferences(MODE_PRIVATE).getBoolean("stealth", true)
-        set(value) = getPreferences(MODE_PRIVATE).edit().putBoolean("stealth", value).apply()
 
     private fun setBusy(value: Boolean) {
         busy = value
@@ -292,6 +408,10 @@ class MainActivity : AppCompatActivity() {
         binding.newProfileButton.isEnabled = !busy && !desiredUp
         binding.importButton.isEnabled = !busy && !desiredUp
         binding.shareSwitch.isEnabled = desiredUp
+        // The network and sharing mode are fixed while they are in use.
+        val sharing = ShareService.info.value != null
+        for (i in 0 until binding.networkGroup.childCount) binding.networkGroup.getChildAt(i).isEnabled = !desiredUp && !busy
+        for (i in 0 until binding.shareModeGroup.childCount) binding.shareModeGroup.getChildAt(i).isEnabled = !sharing
         // Stealth needs a transport from the backend; it can't change mid-connection.
         binding.stealthSwitch.isEnabled = !busy && !desiredUp && profile?.transport != null
     }

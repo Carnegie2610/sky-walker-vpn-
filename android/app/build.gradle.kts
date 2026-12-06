@@ -11,8 +11,8 @@ android {
         applicationId = "com.skywalker.vpn"
         minSdk = 24
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
 
         // Where the app asks for its own WireGuard profile (backend/server.py).
         // Override without editing:  ./gradlew assembleDebug -Pskywalker.backend=http://IP:8080
@@ -60,6 +60,12 @@ dependencies {
     implementation(libs.lifecycle.runtime.ktx)
     // Official WireGuard embeddable tunnel (bundles wireguard-go native libs)
     implementation(libs.wireguard.tunnel)
+    // Go engine (stealth transport): build it with android/golib/build.sh
+    implementation(files("libs/skywalker-go.aar"))
+    // QR codes for shared-device configs and the Sky Walker Wi-Fi
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
+    // Real org.json for JVM tests (android.jar only has stubs)
+    testImplementation(libs.org.json)
 }

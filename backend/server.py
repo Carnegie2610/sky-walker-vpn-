@@ -5,7 +5,9 @@ Sky Walker VPN - provisioning backend.
 A tiny, dependency-free HTTP(S) service.
 
   POST /provision      -> mint a fresh WireGuard peer, return a ready client.conf
-                          (+ "transport" for stealth mode, if the bridge is set up)
+                          (+ "transport" for stealth mode, if the bridge is set up).
+                          Optional JSON body {"name": "Lea's laptop", "shared_by": "10.8.0.4"}
+                          labels a device a phone added for sharing.
   GET  /peers          -> the ledger of issued peers
   DELETE /peers/<ip>   -> remove a peer from wg0 and the ledger
   GET  /health         -> liveness (no auth)
@@ -191,7 +193,14 @@ class ProvisionError(Exception):
     """The peer could not be added to the live interface; nothing was committed."""
 
 
-def provision() -> dict:
+def clean_label(value, limit: int = 64) -> str:
+    """Printable, single-line, bounded text for ledger labels."""
+    if not isinstance(value, str):
+        return ""
+    return "".join(ch for ch in value if ch.isprintable())[:limit].strip()
+
+
+def provision(name: str = "", shared_by: str = "") -> dict:
     ledger = load_ledger()
     host = ledger["next_host"]
     ip = f"{SUBNET_PREFIX}.{host}"
@@ -200,12 +209,17 @@ def provision() -> dict:
     if not added:
         # Do not burn an IP or record a peer that isn't really on the interface.
         raise ProvisionError(msg)
-    ledger["peers"].append({
+    entry = {
         "ip": ip,
         "public_key": pub,
         "created": datetime.now(timezone.utc).isoformat(),
         "peer_added": True,
-    })
+    }
+    if name:
+        entry["name"] = name
+    if shared_by:
+        entry["shared_by"] = shared_by
+    ledger["peers"].append(entry)
     ledger["next_host"] = host + 1
     save_ledger(ledger)
     out = {
@@ -214,6 +228,9 @@ def provision() -> dict:
         "peer_added": True,
         "peer_message": msg,
         "config": build_config(priv, ip),
+        # Where a sharing phone forwards its devices' WireGuard packets, through its
+        # own tunnel: the server's address inside the VPN, WireGuard's listen port.
+        "relay_target": f"{SUBNET_PREFIX}.1:{ENDPOINT.rsplit(':', 1)[-1]}",
     }
     t = transport()
     if t:
@@ -255,6 +272,18 @@ class Handler(BaseHTTPRequestHandler):
         presented = header[len(prefix):] if header.startswith(prefix) else ""
         return bool(presented) and hmac.compare_digest(presented, API_TOKEN)
 
+    def _json_body(self) -> dict:
+        """Optional small JSON object body; {} when there is none."""
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0:
+            return {}
+        if length > 4096:
+            raise ValueError("too large")
+        data = json.loads(self.rfile.read(length) or b"{}")
+        if not isinstance(data, dict):
+            raise ValueError("not an object")
+        return data
+
     def _require_auth(self) -> bool:
         if self._authed():
             return True
@@ -280,7 +309,13 @@ class Handler(BaseHTTPRequestHandler):
             if not self._require_auth():
                 return
             try:
-                self._send(200, provision())
+                body = self._json_body()
+            except ValueError:
+                self._send(400, {"error": "body must be a JSON object"})
+                return
+            try:
+                self._send(200, provision(clean_label(body.get("name")),
+                                          clean_label(body.get("shared_by"), 45)))
             except ProvisionError as e:
                 self._send(503, {"error": "could not add peer", "detail": str(e),
                                  "hint": "is wg0 up? run server/up-local.sh"})

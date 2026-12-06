@@ -1,136 +1,66 @@
 package com.skywalker.vpn
 
-import android.util.Log
+import android.net.Network
+import android.os.ParcelFileDescriptor
+import com.skywalker.go.skywalkergo.Relay
+import com.skywalker.go.skywalkergo.Skywalkergo
+import com.skywalker.go.skywalkergo.SocketBinder
+import com.skywalker.go.skywalkergo.StatusListener
 import com.wireguard.config.Config
 import com.wireguard.config.InetEndpoint
 import com.wireguard.config.InetNetwork
 import com.wireguard.config.Peer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import java.io.IOException
-import java.net.DatagramPacket
-import java.net.DatagramSocket
 import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.SocketAddress
-import kotlin.concurrent.thread
 
 /**
  * Loopback relay between the stock WireGuard backend and the stealth bridge.
  *
  *   wireguard-go --UDP--> 127.0.0.1:[localPort] --WebSocket/TLS--> bridge --UDP--> wg0
  *
+ * The relay itself is Go (go/stealth, shared with the bridge, loaded from
+ * skywalker-go.aar built by android/golib/build.sh); this class is the Kotlin
+ * handle around it.
+ *
  * The WireGuard config is rewritten (see [rewrite]) so its Endpoint is this relay,
  * and the bridge's own IP is carved out of AllowedIPs: the relay's TCP connection
  * then takes the normal network instead of looping back into the tunnel, without
  * needing VpnService.protect() from inside GoBackend.
  *
- * Loopback traffic is never routed into the VPN, so the WG<->relay leg is safe.
  * Reconnects by itself (network switch, server restart); WireGuard's own
  * handshakes recover the session on top.
  */
 class StealthRelay private constructor(
-    private val transport: Transport,
     /** Bridge addresses, resolved before the tunnel came up (DNS may need the tunnel later). */
     val serverAddresses: List<InetAddress>,
-    /** Network the link is pinned to, or null for the system default. */
-    private val network: android.net.Network?,
 ) {
-    private val udp = DatagramSocket(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
-    val localPort: Int = udp.localPort
-
-    @Volatile private var running = true
-    @Volatile private var ws: WsConnection? = null
-    @Volatile private var wgPeer: SocketAddress? = null
-    private val lock = Object()
-
     private val _status = MutableStateFlow("connecting")
     val status: StateFlow<String> = _status
 
-    private fun start() {
-        thread(name = "stealth-udp", isDaemon = true) { udpToWs() }
-        thread(name = "stealth-ws", isDaemon = true) { wsToUdp() }
-        thread(name = "stealth-ping", isDaemon = true) { pinger() }
-    }
+    private lateinit var relay: Relay
+    val localPort: Int get() = relay.localPort().toInt()
 
-    fun stop() {
-        running = false
-        udp.close()
-        ws?.close()
-        synchronized(lock) { lock.notifyAll() }
-        _status.value = "stopped"
-    }
-
-    /** WireGuard -> bridge. Packets are dropped while disconnected; WG retransmits. */
-    private fun udpToWs() {
-        val buf = ByteArray(65535)
-        val pkt = DatagramPacket(buf, buf.size)
-        while (running) {
-            try {
-                pkt.setData(buf)
-                udp.receive(pkt)
-                wgPeer = pkt.socketAddress
-                val conn = ws ?: continue
-                try {
-                    conn.sendBinary(pkt.data, pkt.offset, pkt.length)
-                } catch (e: IOException) {
-                    conn.close() // the reader notices and reconnects
-                }
-            } catch (e: IOException) {
-                if (running) Log.w(TAG, "udp: ${e.message}")
-            }
-        }
-    }
-
-    /** Owns the connection: connect, pump bridge -> WireGuard, back off, repeat. */
-    private fun wsToUdp() {
-        var backoff = 1_000L
-        while (running) {
-            val started = System.currentTimeMillis()
-            try {
-                _status.value = "connecting"
-                val conn = WsConnection.open(transport, serverAddresses, READ_TIMEOUT_MS, network)
-                if (!running) { conn.close(); return }
-                ws = conn
-                _status.value = "connected"
-                Log.i(TAG, "connected to ${transport.url} (sni=${transport.serverName})")
-                while (running) {
-                    val msg = conn.receive() ?: throw IOException("closed by server")
-                    val to = wgPeer ?: continue
-                    udp.send(DatagramPacket(msg, msg.size, to))
-                }
-            } catch (e: Exception) {
-                if (!running) return
-                Log.w(TAG, "link: ${e.javaClass.simpleName}: ${e.message}")
-                _status.value = "reconnecting (${e.message ?: e.javaClass.simpleName})"
-            } finally {
-                ws?.close()
-                ws = null
-            }
-            if (System.currentTimeMillis() - started > 30_000) backoff = 1_000L
-            synchronized(lock) { if (running) lock.wait(backoff) }
-            backoff = (backoff * 2).coerceAtMost(15_000L)
-        }
-    }
-
-    /** Keeps middleboxes from idling us out and lets the read timeout catch dead links. */
-    private fun pinger() {
-        while (running) {
-            synchronized(lock) { if (running) lock.wait(PING_MS) }
-            val conn = ws ?: continue
-            try { conn.sendPing() } catch (e: IOException) { conn.close() }
-        }
-    }
+    fun stop() = relay.stop()
 
     companion object {
-        private const val TAG = "SkyWalkerStealth"
-        private const val PING_MS = 20_000L
-        private const val READ_TIMEOUT_MS = 50_000 // > 2 pings without an answer = dead
-
         /** Blocking (DNS): call off the main thread, before the tunnel is up. */
-        fun start(t: Transport, network: android.net.Network? = null): StealthRelay {
+        fun start(t: Transport, network: Network? = null): StealthRelay {
             val addrs = (network?.getAllByName(t.host) ?: InetAddress.getAllByName(t.host)).toList()
-            return StealthRelay(t, addrs, network).also { it.start() }
+            val r = StealthRelay(addrs)
+            // Pinning the link to Wi-Fi / mobile data: Go hands us each socket before it connects.
+            val binder = network?.let { n ->
+                SocketBinder { fd ->
+                    ParcelFileDescriptor.fromFd(fd.toInt()).use { n.bindSocket(it.fileDescriptor) }
+                }
+            }
+            r.relay = Skywalkergo.startRelay(
+                t.url, t.sni, t.caPem, t.prelude,
+                addrs.mapNotNull { it.hostAddress }.joinToString(","),
+                binder,
+                StatusListener { r._status.value = it },
+            )
+            return r
         }
 
         /**

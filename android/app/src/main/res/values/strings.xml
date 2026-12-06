@@ -12,13 +12,66 @@
     <string name="paste_config">Paste config</string>
     <string name="choose_file">Choose .conf file</string>
     <string name="save">Save</string>
+    <string name="stop">Stop</string>
+    <string name="close">Close</string>
+    <string name="stealth_label">Stealth (WebSocket over TLS)</string>
+
+    <!-- Network choice, connection check, live traffic, start on boot -->
+    <string name="network_label">Network for the tunnel</string>
+    <string name="network_auto">Auto</string>
+    <string name="network_wifi">Wi-Fi</string>
+    <string name="network_mobile">Mobile data</string>
+    <string name="network_locked">Disconnect to change the network.</string>
+    <string name="boot_label">Connect when the phone starts</string>
+    <string name="check_connection">Check my connection</string>
+    <string name="checking">Checking…</string>
+    <string name="copy_summary">Copy summary</string>
+    <string name="speed_line">↓ %1$s   ↑ %2$s</string>
+    <string name="traffic_details">Received %1$s · Sent %2$s · Connected %3$s · Handshake %4$s</string>
+    <string name="handshake_none">not yet</string>
+    <string name="chart_description">Chart of download and upload speed over the last minute.</string>
+
+    <!-- Sharing -->
+    <string name="sharing_label">Share with other devices</string>
+    <string name="share_mode_mine">My Wi-Fi / hotspot</string>
+    <string name="share_mode_own">Sky Walker Wi-Fi</string>
     <string name="share_label">Share VPN with nearby devices</string>
-    <string name="share_hint">Connect first, then other devices can use this phone\'s VPN as a proxy.</string>
-    <string name="share_on">Set this as the HTTP or SOCKS5 proxy on other devices:\n%1$s\nActive connections: %2$d</string>
-    <string name="share_no_lan">Sharing on port %1$d, but this phone has no Wi-Fi or hotspot address. Turn on Wi-Fi or the hotspot.</string>
+    <string name="share_hint">Connect first, then other devices can use this phone\'s VPN. \"My Wi-Fi / hotspot\": devices join the same Wi-Fi or your hotspot. \"Sky Walker Wi-Fi\": this phone creates its own Wi-Fi for them.</string>
+    <string name="share_no_lan">Sharing on port %1$d, but this phone has no Wi-Fi or hotspot address yet. Turn on Wi-Fi or the hotspot.</string>
+    <string name="share_on">On a device, open http://%1$s:%2$d for help.\n\nProxy (Automatic): http://%1$s:%2$d/proxy.pac\nProxy (Manual): %3$s, HTTP or SOCKS5\nWireGuard: use Devices below.\n\nProxy connections: %4$d · WireGuard devices: %5$d</string>
+    <string name="share_wifi_on">Wi-Fi \"%1$s\" · password %2$s\nScan this code with the other device\'s camera to join:</string>
+    <string name="share_wifi_starting">Creating the Sky Walker Wi-Fi…</string>
+    <string name="share_wifi_failed">Sky Walker Wi-Fi: %1$s</string>
+    <string name="share_hotspot_note">Android\'s hotspot does not go through the VPN by itself: devices must use the proxy or WireGuard below.</string>
     <string name="share_channel">VPN sharing</string>
     <string name="share_notification_title">Sharing VPN</string>
     <string name="share_proxy_at">Proxy at %1$s</string>
-    <string name="stop">Stop</string>
-    <string name="stealth_label">Stealth (WebSocket over TLS)</string>
+    <string name="wifi_qr_description">QR code to join the Sky Walker Wi-Fi.</string>
+    <string name="wifi_permission_needed">Sky Walker Wi-Fi needs this permission. Use \"My Wi-Fi / hotspot\" instead if you prefer.</string>
+
+    <!-- Devices (WireGuard sharing) -->
+    <string name="devices_title">Devices (WireGuard)</string>
+    <string name="devices_intro">Each device gets its own WireGuard profile. It connects to this phone, and this phone carries its traffic through the VPN, so every app works (calls, games). On the device: install the free WireGuard app, then scan the QR code.</string>
+    <string name="devices_sharing_off">Sharing is off: turn on \"Share VPN with nearby devices\" on the home screen so devices can connect.</string>
+    <string name="devices_relay_not_ready">Sharing is on, but WireGuard sharing is not ready yet. Add a device: it will start then.</string>
+    <string name="devices_no_lan">This phone has no Wi-Fi or hotspot address. Turn on the hotspot, Sky Walker Wi-Fi or Wi-Fi first.</string>
+    <string name="devices_sharing_on">Sharing is on. WireGuard devices active now: %1$d</string>
+    <string name="no_devices">No devices yet.</string>
+    <string name="add_device">Add a device</string>
+    <string name="device_name_hint">Name, e.g. \"Lea\'s laptop\"</string>
+    <string name="creating_config">Creating the configuration…</string>
+    <string name="add_device_failed">The device could not be added: %1$s</string>
+    <string name="show_config">QR code</string>
+    <string name="rename">Rename</string>
+    <string name="delete">Delete</string>
+    <string name="delete_device_title">Delete \"%1$s\"?</string>
+    <string name="delete_device_message">Its profile stops working right away. Delete the tunnel in WireGuard on that device too.</string>
+    <string name="delete_device_failed">The device could not be deleted: %1$s</string>
+    <string name="which_network">Which network is the device on?</string>
+    <string name="qr_description">WireGuard QR code for %1$s</string>
+    <string name="qr_failed">The QR code could not be created. Use the link or copy the configuration.</string>
+    <string name="device_steps">1. Connect the device to this phone\'s Wi-Fi or hotspot.\n2. In WireGuard tap +, then scan this code. Or open this link on the device and import the file:\n%1$s\n3. Turn the tunnel on in WireGuard.\n\nIf the hotspot is restarted and the phone\'s address changes, show the code again.</string>
+    <string name="copy_config">Copy config</string>
+    <string name="copy_link">Copy link</string>
+    <string name="copied">Copied</string>
 </resources>

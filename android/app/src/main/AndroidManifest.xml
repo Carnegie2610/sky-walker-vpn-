@@ -6,8 +6,28 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Tunnel on a chosen network (Wi-Fi / mobile data) -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- Connect when the phone starts -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Sky Walker Wi-Fi (local-only hotspot). Location is only what Android 8-12
+         require for it; the app never reads the location. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.ACCESS_COARSE_LOCATION"
+        android:maxSdkVersion="32" />
+
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
 
     <application
+        android:name=".SkyWalkerApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -27,6 +47,20 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".DevicesActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- M4: proxy that shares the active tunnel with devices on Wi-Fi / hotspot. -->
         <service
             android:name=".ShareService"
@@ -34,7 +68,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Shares the active VPN connection with the user's other devices on the local network through a proxy." />
+                android:value="Shares the active VPN connection with the user's other devices on the local network (proxy, WireGuard relay, optional local-only Wi-Fi)." />
         </service>
 
         <!-- The WireGuard GoBackend VpnService is declared by the tunnel AAR and

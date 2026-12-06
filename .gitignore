@@ -45,3 +45,7 @@ backend/key.pem
 bridge/cert.pem
 bridge/key.pem
 bridge/skywalker-bridge
+
+# Go engine AAR (build with android/golib/build.sh)
+android/app/libs/skywalker-go.aar
+android/app/libs/skywalker-go-sources.jar

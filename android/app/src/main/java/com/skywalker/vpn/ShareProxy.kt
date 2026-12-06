@@ -23,12 +23,19 @@ import java.util.concurrent.atomic.AtomicInteger
  * One port speaks both protocols, picked by the first byte a client sends:
  *   0x05      -> SOCKS5 (no auth, CONNECT only)
  *   otherwise -> HTTP proxy (CONNECT tunnels for https, absolute-URI requests for http)
+ * A normal web request ("GET /path", not a proxy request) is answered by [pages]:
+ * the help page and the proxy auto-config file live on the same port.
  *
  * Outgoing connections are made by this app, and this app's traffic is routed
  * through the WireGuard tunnel, so everything a client sends exits via the VPN.
  * Only clients on private / link-local addresses (Wi-Fi, hotspot) are accepted.
  */
-class ShareProxy(private val port: Int, private val onConnections: (Int) -> Unit = {}) {
+class ShareProxy(
+    private val port: Int,
+    private val onConnections: (Int) -> Unit = {},
+    /** Local pages (help, PAC, device configs) for plain "GET /path" requests; null = none. */
+    private val pages: SharePages? = null,
+) {
 
     private var server: ServerSocket? = null
     private var pool: ExecutorService? = null
@@ -84,7 +91,7 @@ class ShareProxy(private val port: Int, private val onConnections: (Int) -> Unit
             val first = input.read()
             if (first < 0) return
             input.reset()
-            upstream = if (first == 0x05) socks5(input, out) else http(input, out)
+            upstream = if (first == 0x05) socks5(input, out) else http(input, out, client)
             if (upstream != null) {
                 open += upstream
                 client.soTimeout = 0
@@ -134,7 +141,7 @@ class ShareProxy(private val port: Int, private val onConnections: (Int) -> Unit
     }
 
     /** HTTP proxy. Returns the connected upstream, or null after replying with an error. */
-    private fun http(input: InputStream, out: OutputStream): Socket? {
+    private fun http(input: InputStream, out: OutputStream, client: Socket): Socket? {
         val head = readHead(input) ?: return null
         val lines = head.split("\r\n")
         val parts = lines.first().split(" ")
@@ -148,6 +155,12 @@ class ShareProxy(private val port: Int, private val onConnections: (Int) -> Unit
             }
             out.write("HTTP/1.1 200 Connection established\r\n\r\n".toByteArray()); out.flush()
             return upstream
+        }
+
+        // Origin form ("GET /proxy.pac"): a request for this phone's own pages.
+        if (target.startsWith("/")) {
+            servePage(out, method, target, client)
+            return null
         }
 
         // Plain http: "GET http://host[:port]/path HTTP/1.1" -> forward in origin form.
@@ -170,6 +183,28 @@ class ShareProxy(private val port: Int, private val onConnections: (Int) -> Unit
         sb.append("Connection: close\r\n\r\n")
         upstream.getOutputStream().apply { write(sb.toString().toByteArray(Charsets.ISO_8859_1)); flush() }
         return upstream
+    }
+
+    private fun servePage(out: OutputStream, method: String, path: String, client: Socket) {
+        val p = pages
+        if (p == null || !(method.equals("GET", true) || method.equals("HEAD", true))) {
+            httpError(out, if (p == null) 400 else 405, if (p == null) "Bad Request" else "Method Not Allowed")
+            return
+        }
+        // The address the client reached us on, not its Host header (which it controls).
+        val host = client.localAddress.hostAddress?.substringBefore('%') ?: "127.0.0.1"
+        val page = p.get(path, if (host.contains(':')) "[$host]" else host)
+        val head = StringBuilder()
+            .append("HTTP/1.1 ${page.status} ${if (page.status == 200) "OK" else "Not Found"}\r\n")
+            .append("Content-Type: ${page.contentType}\r\n")
+            .append("Content-Length: ${page.body.size}\r\n")
+            .append("Cache-Control: no-store\r\n")
+            .append("Connection: close\r\n")
+        page.fileName?.let { head.append("Content-Disposition: attachment; filename=\"$it\"\r\n") }
+        head.append("\r\n")
+        out.write(head.toString().toByteArray(Charsets.ISO_8859_1))
+        if (!method.equals("HEAD", true)) out.write(page.body)
+        out.flush()
     }
 
     private fun httpError(out: OutputStream, code: Int, reason: String) {

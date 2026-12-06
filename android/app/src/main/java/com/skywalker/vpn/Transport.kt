@@ -1,13 +1,7 @@
 package com.skywalker.vpn
 
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.net.URI
-import java.security.KeyStore
-import java.security.cert.CertificateFactory
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLSocketFactory
-import javax.net.ssl.TrustManagerFactory
 
 /**
  * How to reach the server's stealth bridge (bridge/main.go): WireGuard packets
@@ -44,19 +38,6 @@ data class Transport(
 
     /** Name used for SNI and the HTTP Host header. */
     val serverName: String get() = sni.ifBlank { host }
-
-    /** TLS that trusts exactly [caPem] (pinning) and nothing else. */
-    fun sslSocketFactory(): SSLSocketFactory {
-        val certs = CertificateFactory.getInstance("X.509")
-            .generateCertificates(ByteArrayInputStream(caPem.toByteArray()))
-        val ks = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
-            load(null, null)
-            certs.forEachIndexed { i, c -> setCertificateEntry("skywalker-$i", c) }
-        }
-        val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-        tmf.init(ks)
-        return SSLContext.getInstance("TLS").apply { init(null, tmf.trustManagers, null) }.socketFactory
-    }
 
     fun toJson(): JSONObject = JSONObject()
         .put("url", url)
